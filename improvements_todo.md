@@ -84,7 +84,7 @@ Tools for analyzing feature composition as in paper Section D.1.
 Implement stop_gradient option for ablation studies.
 
 ## Already Superior to Reference
-- Comprehensive per-doll statistics ✓
-- Detailed wandb visualization ✓  
-- Variance explained tracking ✓
-- Clear code documentation ✓
+- Comprehensive per-doll statistics [DONE]
+- Detailed wandb visualization [DONE]  
+- Variance explained tracking [DONE]
+- Clear code documentation [DONE]

@@ -21,19 +21,25 @@ pip install -r requirements.txt
 
 ### Basic Training
 ```bash
-python train_msae.py --model Qwen/Qwen3-4B --layer 24 --dict-size 65536 --k 40
+python train_msae.py --model Qwen/Qwen3-8B --layer 24 --dict-size 65536 --k 40
 ```
 
 ### Advanced Training with All Features
 ```bash
 python train_msae.py \
-    --model Qwen/Qwen3-4B \
+    --model Qwen/Qwen3-8B \
     --layer 24 \
     --dict-size 65536 \
     --k 40 \
     --normalize-activations \
     --wandb-project "msae-research" \
     --wandb-run-name "experiment_v1"
+```
+
+### Model Information
+```bash
+# Show all supported models and their specifications
+python train_msae.py --show-model-info
 ```
 
 ## Key Features
@@ -70,12 +76,17 @@ features = msae.encode(activations)
 reconstructions = msae.decode(features)
 ```
 
-### Custom Configuration
+### Model Comparison
 ```bash
-# Layer comparison study
-python train_msae.py --model Qwen/Qwen3-4B --layer 12 --normalize-activations
-python train_msae.py --model Qwen/Qwen3-4B --layer 18 --normalize-activations  
+# Compare different model sizes
 python train_msae.py --model Qwen/Qwen3-4B --layer 24 --normalize-activations
+python train_msae.py --model Qwen/Qwen3-8B --layer 24 --normalize-activations  
+python train_msae.py --model Qwen/Qwen3-14B --layer 30 --normalize-activations
+
+# Layer comparison study (automatically validated for each model)
+python train_msae.py --model Qwen/Qwen3-8B --layer 12 --normalize-activations
+python train_msae.py --model Qwen/Qwen3-8B --layer 18 --normalize-activations  
+python train_msae.py --model Qwen/Qwen3-8B --layer 24 --normalize-activations
 
 # Debug run
 python train_msae.py --target-tokens 10000000 --wandb-project "debug"
@@ -87,7 +98,7 @@ python train_msae.py --no-wandb
 ## Command Line Options
 
 ### Core Training
-- `--model`: Model name (default: Qwen/Qwen3-4B)
+- `--model`: Model name (default: Qwen/Qwen3-8B)
 - `--layer`: Layer to extract from (default: 24)  
 - `--dict-size`: Dictionary size (default: 65536)
 - `--k`: Sparsity parameter (default: 40)
@@ -100,6 +111,7 @@ python train_msae.py --no-wandb
 - `--wandb-entity`: Wandb entity name
 - `--wandb-system-monitoring`: Enable system plots (disabled by default)
 - `--no-wandb-multiprocess`: Use direct wandb logging
+- `--show-model-info`: Display all supported models and specifications
 
 ## Architecture Details
 
@@ -162,14 +174,46 @@ for layer in 8 12 16 20 24; do
 done
 ```
 
+## Centralized Model Configuration
+
+The codebase uses a centralized configuration system in `model_configs.py` that automatically handles model-specific parameters:
+
+### Supported Models
+- **Qwen/Qwen3-4B**: 2560 hidden size, 32 layers, ~16GB memory
+- **Qwen/Qwen3-8B**: 4096 hidden size, 32 layers, ~32GB memory  
+- **Qwen/Qwen3-14B**: 5120 hidden size, 40 layers, ~48GB memory
+- **Qwen/Qwen3-32B**: 6144 hidden size, 64 layers, ~80GB memory
+
+### Benefits
+- **Automatic Parameter Selection**: Hidden dimensions, layer counts, and memory estimates
+- **Validation**: Layer numbers are automatically validated against model architecture
+- **Easy Model Switching**: Just change `--model` argument, everything else adapts
+- **No Manual Editing**: No need to hunt through code to change hardcoded values
+
+### Adding New Models
+```python
+from model_configs import add_model_config
+
+add_model_config("new/model-name", {
+    "hidden_size": 3072,
+    "max_layers": 36, 
+    "default_layer": 24,
+    "typical_batch_size": 4,
+    "context_length": 2048,
+    "memory_gb_estimate": 24,
+    "group_sizes": [2048, 4096, 8192, 16384, 34816],
+    "nested_sizes": [2048, 6144, 14336, 30720, 65536],
+})
+```
+
 ## Files Overview
 
-- `train_msae.py`: Main training script
+- `train_msae.py`: Main training script with centralized config support
+- `model_configs.py`: Centralized model configuration system
 - `simple_trainer.py`: MSAE model and trainer implementation
 - `simple_training.py`: Training loop with advanced features
 - `simple_buffer.py`: Activation buffer for data loading
 - `example_load_model.py`: Model loading example
-- `test_features.py`: Feature testing script
 
 ## Development
 
@@ -188,6 +232,6 @@ python test_features.py
 - numpy
 
 
-## 🙏 Acknowledgments
+## Acknowledgments
 
 Based on the paper "Learning Multi-Level Features with Matryoshka Sparse Autoencoders" and inspired by the reference implementation in the dictionary_learning repository.

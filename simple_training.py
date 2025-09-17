@@ -39,23 +39,85 @@ def get_activation_normalization_factor(data, steps: int = 100):
         if i >= steps:
             break
             
+        # DEBUGGING: Detailed batch analysis
+        print(f"\nDebugging batch {i}:")
+        print(f"   Type: {type(batch)}")
+        
+        # Ensure batch is a tensor and on CPU for computation
+        if not isinstance(batch, t.Tensor):
+            print(f"ERROR: Batch {i} is not a tensor, skipping normalization computation")
+            continue
+        
+        print(f"   Shape: {batch.shape}")
+        print(f"   Dtype: {batch.dtype}")
+        print(f"   Device: {batch.device}")
+        
+        # Check basic statistics
+        print(f"   Min: {batch.min().item():.6f}")
+        print(f"   Max: {batch.max().item():.6f}")
+        print(f"   Mean: {batch.mean().item():.6f}")
+        print(f"   Std: {batch.std().item():.6f}")
+        
+        # Check for problematic values
+        num_inf = t.isinf(batch).sum().item()
+        num_nan = t.isnan(batch).sum().item()
+        num_finite = t.isfinite(batch).sum().item()
+        total_elements = batch.numel()
+        
+        print(f"   Finite values: {num_finite}/{total_elements}")
+        print(f"   Infinite values: {num_inf}")
+        print(f"   NaN values: {num_nan}")
+        
+        # Check for invalid values
+        if not t.isfinite(batch).all():
+            print(f"ERROR: Batch {i} contains non-finite values, skipping")
+            if num_inf > 0:
+                print(f"   Found {num_inf} infinite values!")
+            if num_nan > 0:
+                print(f"   Found {num_nan} NaN values!")
+            continue
+        
         # Compute mean squared norm for this batch
-        mean_squared_norm = batch.pow(2).mean().item()
+        squared_batch = batch.pow(2)
+        print(f"   Squared min: {squared_batch.min().item():.6f}")
+        print(f"   Squared max: {squared_batch.max().item():.6f}")
+        
+        mean_squared_norm = squared_batch.mean().item()
+        print(f"   Mean squared norm: {mean_squared_norm:.6f}")
+        
+        # Check if MSN is reasonable (not too large or small)
+        if not (1e-10 < mean_squared_norm < 1e10):
+            print(f"ERROR: Batch {i} has extreme MSN {mean_squared_norm:.2e}, skipping")
+            continue
+            
         total_mean_squared_norm += mean_squared_norm
         count += 1
+        print(f"OK: Batch {i} accepted for normalization")
         
-        if (i + 1) % 20 == 0:
+        if (i + 1) % 5 == 0:  # More frequent updates for debugging
             current_avg = total_mean_squared_norm / count
             print(f"  Batch {i+1}/{steps}: Current avg MSN = {current_avg:.6f}")
     
     if count == 0:
-        raise ValueError("No batches processed for normalization factor computation")
+        print("WARNING: No valid batches found for normalization - using default factor of 1.0")
+        return 1.0
         
     average_mean_squared_norm = total_mean_squared_norm / count
+    
+    # Safety check for the final average
+    if not (1e-10 < average_mean_squared_norm < 1e10):
+        print(f"WARNING: Computed average MSN {average_mean_squared_norm:.2e} is extreme - using default factor of 1.0")
+        return 1.0
+        
     norm_factor = t.sqrt(t.tensor(average_mean_squared_norm)).item()
     
-    print(f"✓ Average mean squared norm: {average_mean_squared_norm:.6f}")
-    print(f"✓ Normalization factor: {norm_factor:.6f}")
+    # Final safety check
+    if not t.isfinite(t.tensor(norm_factor)):
+        print("WARNING: Computed normalization factor is not finite - using default factor of 1.0")
+        return 1.0
+    
+    print(f"Average mean squared norm: {average_mean_squared_norm:.6f}")
+    print(f"Normalization factor: {norm_factor:.6f}")
     
     return norm_factor
 
@@ -166,7 +228,7 @@ def trainSAE(
     log_queues = []
     
     if use_wandb_multiprocess and WANDB_AVAILABLE:
-        print("🔄 Setting up multiprocess wandb logging...")
+        print("Setting up multiprocess wandb logging...")
         for i, trainer in enumerate(trainers):
             log_queue = mp.Queue()
             log_queues.append(log_queue)
@@ -185,7 +247,7 @@ def trainSAE(
             )
             wandb_process.start()
             wandb_processes.append(wandb_process)
-        print(f"✓ Started {len(wandb_processes)} wandb worker processes")
+        print(f"Started {len(wandb_processes)} wandb worker processes")
 
     # make save dirs, export config
     if save_dir is not None:
@@ -205,17 +267,28 @@ def trainSAE(
 
     # Apply activation normalization if requested
     if normalize_activations:
-        print("🔄 Computing activation normalization factor...")
-        norm_factor = get_activation_normalization_factor(data, steps=normalization_steps)
-        
-        print("🔄 Applying normalization to SAE biases...")
-        for trainer in trainers:
-            # Store norm factor in config for reference
-            trainer.config["norm_factor"] = norm_factor
-            # Scale biases by inverse of norm factor
-            trainer.ae.scale_biases(1.0 / norm_factor)
-        
-        print(f"✓ Applied normalization factor {norm_factor:.6f} to {len(trainers)} trainers")
+        print("Computing activation normalization factor...")
+        try:
+            norm_factor = get_activation_normalization_factor(data, steps=normalization_steps)
+            
+            # Safety check for the normalization factor
+            if norm_factor == 1.0:
+                print("WARNING: Using default normalization factor - no scaling applied")
+            else:
+                print("Applying normalization to SAE biases...")
+                for trainer in trainers:
+                    # Store norm factor in config for reference
+                    trainer.config["norm_factor"] = norm_factor
+                    # Scale biases by inverse of norm factor
+                    trainer.ae.scale_biases(1.0 / norm_factor)
+                
+                print(f"Applied normalization factor {norm_factor:.6f} to {len(trainers)} trainers")
+                
+        except Exception as e:
+            print(f"WARNING: Error during activation normalization: {e}")
+            print("   Continuing training without normalization...")
+            for trainer in trainers:
+                trainer.config["norm_factor"] = 1.0  # Record that no normalization was applied
 
     for step, act in enumerate(tqdm(data, total=steps)):
         act = act.to(dtype=autocast_dtype)
@@ -252,7 +325,7 @@ def trainSAE(
 
     # Cleanup multiprocess wandb logging
     if use_wandb_multiprocess and wandb_processes:
-        print("🔄 Shutting down wandb worker processes...")
+        print("Shutting down wandb worker processes...")
         # Send sentinel values to stop workers
         for log_queue in log_queues:
             log_queue.put(None)
@@ -264,7 +337,7 @@ def trainSAE(
                 print(f"Warning: Force terminating wandb process {process.pid}")
                 process.terminate()
         
-        print("✓ All wandb worker processes terminated")
+        print("All wandb worker processes terminated")
 
 
 def log_stats(trainers, step: int, act: t.Tensor, verbose: bool = False, log_queues: list = None):

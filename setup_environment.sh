@@ -20,7 +20,7 @@ echo "Running tests to verify installation..."
 python run_tests.py
 
 if [ $? -eq 0 ]; then
-    echo "✅ Setup complete! All tests passed."
+    echo "Setup complete! All tests passed."
     echo ""
     echo "To start training, run:"
     echo "  python train_msae_gemma.py"
@@ -28,6 +28,6 @@ if [ $? -eq 0 ]; then
     echo "For a quick test with less data:"
     echo "  python train_msae_gemma.py --debug"
 else
-    echo "❌ Tests failed. Please check the error messages above."
+    echo "ERROR: Tests failed. Please check the error messages above."
     exit 1
 fi
