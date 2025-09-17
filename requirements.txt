@@ -1,0 +1,11 @@
+# Core dependencies for standalone MSAE training
+torch>=2.0.0
+transformers>=4.35.0
+datasets>=2.14.0
+einops>=0.7.0
+tqdm
+numpy
+
+# Optional but recommended
+matplotlib
+pandas
